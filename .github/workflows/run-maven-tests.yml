@@ -21,6 +21,13 @@ on:
         required: false
         type: boolean
         default: false
+    secrets:
+      packages-username:
+        required: false
+        description: 'Usuário para autenticar no GitHub Packages ao resolver dependências (ex.: libs internas em outro repositório). Sem isso, cai no ator do workflow.'
+      packages-token:
+        required: false
+        description: 'Token (PAT) para autenticar no GitHub Packages ao resolver dependências. Sem isso, cai no GITHUB_TOKEN efêmero do próprio job (só enxerga pacotes do repositório atual).'
 
 jobs:
   test:
@@ -32,8 +39,8 @@ jobs:
 
       - name: Configurar Maven settings
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.packages-token || secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ secrets.packages-username || github.actor }}
         run: |
           mkdir -p "${{ github.workspace }}/src/.mvn"
           cat > "${{ github.workspace }}/src/.mvn/ci-settings.xml" <<XMLEOF
