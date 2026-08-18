@@ -1,0 +1,3 @@
+HOTFIX_CIRURGICO_DEPLOY
+
+Mudanca de configuracao pura em workflow reusavel (run-maven-tests.yml): adiciona secrets opcionais packages-username/packages-token com fallback retrocompativel para GITHUB_TOKEN/github.actor. Nao ha codigo de aplicacao Java/Spring/.NET/Angular envolvido -- e YAML de CI/CD compartilhado pelo repo global chronosinfo/.github, fora do escopo de stack coberto pelo ciclo-dev (skills/ciclo-dev/SKILL.md e especifico a Java/Spring Boot, .NET e Angular). Aberto como draft ate validacao real via re-run do CI do PR #97 em chronos-erp-api.
