@@ -1,0 +1,58 @@
+name: Run Sonar
+
+on:
+  workflow_call:
+    inputs:
+      test-command:
+        required: true
+        type: string
+      node-version:
+        required: false
+        type: string
+        default: '20'
+      install-command:
+        required: false
+        type: string
+        default: 'npm ci'
+      working-directory:
+        required: false
+        type: string
+        default: '.'
+    secrets:
+      SONAR_TOKEN:
+        required: true
+
+jobs:
+  sonar:
+    name: Análise SonarCloud
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: 'npm'
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: Instalar dependências
+        run: ${{ inputs.install-command }}
+
+      - name: Executar testes com cobertura
+        run: ${{ inputs.test-command }}
+
+      # v9.0.0; substitui o SonarSource/sonarcloud-github-action, descontinuado.
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079
+        with:
+          projectBaseDir: ${{ inputs.working-directory }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
