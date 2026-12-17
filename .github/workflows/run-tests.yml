@@ -17,12 +17,22 @@ on:
         required: false
         type: string
         default: 'Tests'
+      sonar:
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      SONAR_TOKEN:
+        required: false
 
 jobs:
   test:
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
+        with:
+          # O Sonar precisa do histórico completo (blame e código novo). '0' em string: o número 0 é falso na expressão.
+          fetch-depth: ${{ inputs.sonar && '0' || '1' }}
 
       - name: Run tests
         run: |
@@ -31,6 +41,39 @@ jobs:
             -w /workspace \
             ${{ inputs.container-image }} \
             sh -c "${{ inputs.test-command }}"
+
+      # Mesmo caminho /workspace dos testes, para os caminhos do relatório de cobertura baterem.
+      # O scanner não lê o evento do GitHub dentro do container: PR e branch vão explícitos.
+      - name: SonarCloud Scan
+        if: ${{ inputs.sonar }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_BASE: ${{ github.base_ref }}
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::sonar: true exige o secret SONAR_TOKEN"
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            set -- "-Dsonar.pullrequest.key=$PR_NUMBER" "-Dsonar.pullrequest.branch=$PR_BRANCH" "-Dsonar.pullrequest.base=$PR_BASE"
+          else
+            set -- "-Dsonar.branch.name=$BRANCH_NAME"
+          fi
+          # 12.5.0.4351_8.5.0, com Java 21 embutido (sem baixar JRE). Com o --user do runner, cache e área de trabalho do
+          # scanner vão para /tmp: os diretórios padrão da imagem só aceitam o uid 1000.
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e SONAR_TOKEN \
+            -e SONAR_HOST_URL=https://sonarcloud.io \
+            -e SONAR_USER_HOME=/tmp/.sonar \
+            -e SCANNER_WORKDIR_PATH=/tmp/scannerwork \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84 \
+            -Dsonar.scanner.skipJreProvisioning=true "$@"
 
       - name: Publicar resultados
         uses: mikepenz/action-junit-report@v4
