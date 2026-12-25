@@ -21,6 +21,11 @@ on:
         required: false
         type: boolean
         default: false
+      # Exige `permissions: packages: read` em quem chama e o repositório liberado no pacote (Manage Actions access).
+      pacotes-privados:
+        required: false
+        type: boolean
+        default: false
     secrets:
       SONAR_TOKEN:
         required: false
@@ -35,8 +40,17 @@ jobs:
           fetch-depth: ${{ inputs.sonar && '0' || '1' }}
 
       - name: Run tests
+        env:
+          PACOTES_PRIVADOS: ${{ inputs.pacotes-privados }}
+          NODE_AUTH_TOKEN: ${{ inputs.pacotes-privados && secrets.GITHUB_TOKEN || '' }}
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" \
+          set --
+          if [ "$PACOTES_PRIVADOS" = "true" ]; then
+            # O arquivo guarda só o nome da variável; quem troca pelo token é o npm, dentro do container.
+            echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$RUNNER_TEMP/npmrc"
+            set -- -e NODE_AUTH_TOKEN -e NPM_CONFIG_USERCONFIG=/npmrc -v "$RUNNER_TEMP/npmrc:/npmrc:ro"
+          fi
+          docker run --rm --user "$(id -u):$(id -g)" "$@" \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             ${{ inputs.container-image }} \
