@@ -80,16 +80,21 @@ jobs:
             -reporttypes:"MarkdownSummaryGithub;Cobertura"
           cat ./coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
+      # O artefato é só consulta: sem espaço na cota da organização, o envio falha, e isso não pode reprovar os testes.
       - name: Publish test results
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         if: always()
         with:
           name: test-results${{ inputs.artifact-suffix }}
           path: ./test-results/**/*.trx
+          retention-days: 7
 
       - name: Publish coverage report
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         if: always() && env.COVERAGE == 'true'
         with:
           name: coverage-report${{ inputs.artifact-suffix }}
           path: ./coverage-report/
+          retention-days: 7
