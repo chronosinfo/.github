@@ -1,0 +1,88 @@
+name: Run .NET Tests
+
+# No PR, roda todos os testes sem medir cobertura (medir custou uns 40 s por execução no chronos-dfe).
+# Fora do PR (push na main), mede e publica o relatório.
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: 'Projeto de testes ou solution que roda no CI'
+        required: true
+        type: string
+      build-only-project:
+        description: 'Projeto que só precisa compilar (ex.: testes de integração que dependem de Docker)'
+        required: false
+        type: string
+        default: ''
+      dotnet-version:
+        required: false
+        type: string
+        default: '8.0.x'
+      runsettings:
+        description: 'Arquivo .runsettings da cobertura'
+        required: false
+        type: string
+        default: ''
+      # Para quem usa a cobertura para barrar PR.
+      coverage-on-pr:
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  test:
+    runs-on: self-hosted
+    env:
+      HUSKY: '0'
+      PROJECT: ${{ inputs.project }}
+      BUILD_ONLY_PROJECT: ${{ inputs.build-only-project }}
+      RUNSETTINGS: ${{ inputs.runsettings }}
+      COVERAGE: ${{ github.event_name != 'pull_request' || inputs.coverage-on-pr }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Sem cache de pacotes: eles já ficam no disco do runner.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+        with:
+          dotnet-version: ${{ inputs.dotnet-version }}
+
+      - name: Build-only project
+        if: inputs.build-only-project != ''
+        run: dotnet build "$BUILD_ONLY_PROJECT" --configuration Release
+
+      - name: Run tests
+        run: |
+          set --
+          if [ "$COVERAGE" = "true" ]; then
+            set -- --collect:"XPlat Code Coverage"
+            if [ -n "$RUNSETTINGS" ]; then set -- "$@" --settings "$RUNSETTINGS"; fi
+          fi
+          dotnet test "$PROJECT" --configuration Release --logger trx --results-directory ./test-results "$@"
+
+      - name: Coverage report
+        if: always() && env.COVERAGE == 'true'
+        run: |
+          dotnet tool update dotnet-reportgenerator-globaltool --version 5.4.5 --tool-path "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/reportgenerator" \
+            -reports:"./test-results/**/coverage.cobertura.xml" \
+            -targetdir:"./coverage-report" \
+            -reporttypes:"MarkdownSummaryGithub;Cobertura"
+          cat ./coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: ./test-results/**/*.trx
+
+      - name: Publish coverage report
+        uses: actions/upload-artifact@v4
+        if: always() && env.COVERAGE == 'true'
+        with:
+          name: coverage-report
+          path: ./coverage-report/
