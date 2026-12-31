@@ -15,11 +15,17 @@ on:
         type: string
         default: ''
       dotnet-version:
+        description: 'SDK do projeto, 8.0.x ou mais novo (o gerador do relatório de cobertura não roda em versão anterior)'
         required: false
         type: string
         default: '8.0.x'
       runsettings:
         description: 'Arquivo .runsettings da cobertura'
+        required: false
+        type: string
+        default: ''
+      artifact-suffix:
+        description: 'Diferencia os artefatos quando o workflow é chamado mais de uma vez na mesma execução (ex.: -integracao)'
         required: false
         type: string
         default: ''
@@ -46,7 +52,8 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         env:
-          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+          # Limpa a cada job: uma instalação cancelada no meio travaria o runner para todos os repositórios.
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
           dotnet-version: ${{ inputs.dotnet-version }}
 
@@ -77,12 +84,12 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-results
+          name: test-results${{ inputs.artifact-suffix }}
           path: ./test-results/**/*.trx
 
       - name: Publish coverage report
         uses: actions/upload-artifact@v4
         if: always() && env.COVERAGE == 'true'
         with:
-          name: coverage-report
+          name: coverage-report${{ inputs.artifact-suffix }}
           path: ./coverage-report/
