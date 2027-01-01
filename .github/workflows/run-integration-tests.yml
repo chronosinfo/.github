@@ -30,20 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: ${{ inputs.java-version }}
-
       # O comando vem por variável de ambiente, e não dentro do script, para o texto não ser interpretado como código do workflow.
       - name: Run tests
         env:
           TEST_COMMAND: ${{ inputs.test-command }}
         run: echo "$TEST_COMMAND"
-
-      - name: Publicar resultados
-        uses: mikepenz/action-junit-report@v4
-        if: ${{ always() && inputs.report-paths != '' }}
-        with:
-          report_paths: ${{ inputs.report-paths }}
-          check_name: ${{ inputs.check-name }}
