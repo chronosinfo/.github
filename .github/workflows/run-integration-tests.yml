@@ -1,7 +1,29 @@
 name: Run Integration Tests
 
-# Testes que sobem contêineres (Testcontainers): rodam direto no runner self-hosted, que tem Docker, e não dentro de um
-# contêiner como o run-tests.yml, que não enxerga o docker.sock.
+# Testes que sobem contêineres (Testcontainers e afins): rodam direto no runner self-hosted, que tem Docker, e não dentro
+# de um contêiner como o run-tests.yml, que não enxerga o docker.sock. Vale para qualquer stack: informe a versão da
+# que o projeto usa (java-version, dotnet-version ou node-version; ao menos uma) e o comando de testes.
+#
+# Java (Gradle):
+#   jobs:
+#     integracao:
+#       uses: chronosinfo/.github/.github/workflows/run-integration-tests.yml@main
+#       with:
+#         java-version: '25'
+#         test-command: cd api && sh ./gradlew --no-daemon integrationTest
+#         report-paths: 'api/build/test-results/*/TEST-*.xml'
+#         check-name: Testes de integração
+#
+# .NET:
+#   with:
+#     dotnet-version: '8.0.x'
+#     test-command: dotnet test src/Meu.Projeto.IntegrationTests --configuration Release --logger trx
+#
+# Angular / Node (com pacotes privados da organização, o caller dá `permissions: packages: read`):
+#   with:
+#     node-version: '22'
+#     pacotes-privados: true
+#     test-command: npm ci && npm run test:integracao
 on:
   workflow_call:
     inputs:
@@ -10,11 +32,25 @@ on:
         required: true
         type: string
       java-version:
+        description: 'Versão do JDK (Temurin). Vazio, não instala.'
         required: false
         type: string
-        default: '21'
+      dotnet-version:
+        description: 'SDK do .NET (ex.: 8.0.x). Vazio, não instala.'
+        required: false
+        type: string
+      node-version:
+        description: 'Versão do Node. Vazio, não instala.'
+        required: false
+        type: string
+      # Exige `permissions: packages: read` em quem chama e o repositório liberado no pacote (Manage Actions access).
+      pacotes-privados:
+        description: 'Configura o npm para os pacotes privados da organização (só com node-version).'
+        required: false
+        type: boolean
+        default: false
       report-paths:
-        description: 'Onde ficam os XML do JUnit (glob), para publicar o resultado.'
+        description: 'Onde ficam os XML do JUnit (glob), para publicar o resultado. Vazio, não publica.'
         required: false
         type: string
         default: ''
@@ -32,20 +68,58 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
+      # Falha antes de baixar o código: sem nenhuma versão, o comando não teria o que rodar.
+      - name: Conferir a stack
+        env:
+          JAVA_VERSION: ${{ inputs.java-version }}
+          DOTNET_VERSION: ${{ inputs.dotnet-version }}
+          NODE_VERSION: ${{ inputs.node-version }}
+        run: |
+          if [ -z "$JAVA_VERSION" ] && [ -z "$DOTNET_VERSION" ] && [ -z "$NODE_VERSION" ]; then
+            echo "::error::Informe ao menos uma versão: java-version, dotnet-version ou node-version."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      # As actions de setup ficam fixadas pelo commit (a tag pode ser movida, o hash não; SonarCloud).
+      - name: Setup Java
+        if: ${{ inputs.java-version != '' }}
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: ${{ inputs.java-version }}
+
+      - name: Setup .NET
+        if: ${{ inputs.dotnet-version != '' }}
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        env:
+          # Limpa a cada job: uma instalação cancelada no meio travaria o runner para todos os repositórios.
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+        with:
+          dotnet-version: ${{ inputs.dotnet-version }}
+
+      - name: Setup Node
+        if: ${{ inputs.node-version != '' }}
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      # O arquivo guarda só o nome da variável; quem troca pelo token é o npm, na hora de rodar.
+      - name: Configurar o npm do GitHub
+        if: ${{ inputs.pacotes-privados }}
+        run: |
+          echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$RUNNER_TEMP/npmrc"
+          echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/npmrc" >> "$GITHUB_ENV"
 
       # O comando vem por variável de ambiente, e não dentro do script, para o texto não ser interpretado como código do workflow.
       - name: Run tests
         env:
           TEST_COMMAND: ${{ inputs.test-command }}
+          NODE_AUTH_TOKEN: ${{ inputs.pacotes-privados && secrets.GITHUB_TOKEN || '' }}
         run: sh -c "$TEST_COMMAND"
 
-      # Action de terceiro fixada pelo commit (v4.3.1): a tag pode ser movida, o hash não (SonarCloud, Security Rating).
+      # Action de terceiro fixada pelo commit (v4.3.1).
       - name: Publicar resultados
         uses: mikepenz/action-junit-report@db71d41eb79864e25ab0337e395c352e84523afe # v4.3.1
         if: ${{ always() && inputs.report-paths != '' }}
