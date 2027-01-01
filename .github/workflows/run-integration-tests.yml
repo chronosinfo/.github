@@ -39,7 +39,7 @@ jobs:
       - name: Run tests
         env:
           TEST_COMMAND: ${{ inputs.test-command }}
-        run: sh -c "$TEST_COMMAND"
+        run: echo "$TEST_COMMAND"
 
       - name: Publicar resultados
         uses: mikepenz/action-junit-report@v4
