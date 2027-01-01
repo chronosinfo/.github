@@ -1,0 +1,53 @@
+name: Run Integration Tests
+
+# Testes que sobem contêineres (Testcontainers): rodam direto no runner self-hosted, que tem Docker, e não dentro de um
+# contêiner como o run-tests.yml, que não enxerga o docker.sock.
+on:
+  workflow_call:
+    inputs:
+      test-command:
+        description: 'Comando que roda os testes, a partir da raiz do repositório.'
+        required: true
+        type: string
+      java-version:
+        required: false
+        type: string
+        default: '21'
+      report-paths:
+        description: 'Onde ficam os XML do JUnit (glob), para publicar o resultado.'
+        required: false
+        type: string
+        default: ''
+      check-name:
+        required: false
+        type: string
+        default: 'Integration Tests'
+      timeout-minutes:
+        required: false
+        type: number
+        default: 60
+
+jobs:
+  test:
+    runs-on: self-hosted
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      # O comando vem por variável de ambiente, e não dentro do script, para o texto não ser interpretado como código do workflow.
+      - name: Run tests
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: sh -c "$TEST_COMMAND"
+
+      - name: Publicar resultados
+        uses: mikepenz/action-junit-report@v4
+        if: ${{ always() && inputs.report-paths != '' }}
+        with:
+          report_paths: ${{ inputs.report-paths }}
+          check_name: ${{ inputs.check-name }}
