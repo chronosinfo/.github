@@ -22,15 +22,11 @@ on:
         required: false
         type: string
         default: 'Integration Tests'
-      timeout-minutes:
-        required: false
-        type: number
-        default: 60
 
 jobs:
   test:
     runs-on: self-hosted
-    timeout-minutes: ${{ inputs.timeout-minutes }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
