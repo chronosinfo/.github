@@ -22,11 +22,15 @@ on:
         required: false
         type: string
         default: 'Integration Tests'
+      timeout-minutes:
+        required: false
+        type: number
+        default: 60
 
 jobs:
   test:
     runs-on: self-hosted
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,4 +43,12 @@ jobs:
       - name: Run tests
         env:
           TEST_COMMAND: ${{ inputs.test-command }}
-        run: echo "$TEST_COMMAND"
+        run: sh -c "$TEST_COMMAND"
+
+      # Action de terceiro fixada pelo commit (v4.3.1): a tag pode ser movida, o hash não (SonarCloud, Security Rating).
+      - name: Publicar resultados
+        uses: mikepenz/action-junit-report@db71d41eb79864e25ab0337e395c352e84523afe # v4.3.1
+        if: ${{ always() && inputs.report-paths != '' }}
+        with:
+          report_paths: ${{ inputs.report-paths }}
+          check_name: ${{ inputs.check-name }}
