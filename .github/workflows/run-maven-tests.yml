@@ -21,6 +21,11 @@ on:
         required: false
         type: boolean
         default: false
+      # Guarda os pacotes no disco do runner. Cada runner tem a sua pasta e roda um job por vez: não há escrita concorrente.
+      cache-maven:
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -49,13 +54,28 @@ jobs:
           XMLEOF
 
       - name: Run tests
+        env:
+          CACHE_MAVEN: ${{ inputs.cache-maven }}
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" \
+          set --
+          if [ "$CACHE_MAVEN" = "true" ]; then
+            mkdir -p "$RUNNER_TOOL_CACHE/maven-repository"
+            set -- -e MAVEN_ARGS=-Dmaven.repo.local=/maven-repository -v "$RUNNER_TOOL_CACHE/maven-repository:/maven-repository"
+          fi
+          docker run --rm --cidfile "$RUNNER_TEMP/testes.cid" --user "$(id -u):$(id -g)" "$@" \
             -e HOME=/tmp \
             -v "${{ github.workspace }}/src:/workspace" \
             -w /workspace \
             ${{ inputs.container-image }} \
             sh -c "${{ inputs.test-command }}"
+
+      # Cancelar o job mata o cliente do Docker, não o container: sem isto ele seguiria rodando no runner.
+      - name: Remover o container
+        if: ${{ always() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/testes.cid" ]; then
+            docker rm -f "$(cat "$RUNNER_TEMP/testes.cid")" > /dev/null 2>&1 || true
+          fi
 
       - name: Publicar resultados
         uses: mikepenz/action-junit-report@v4

@@ -26,6 +26,11 @@ on:
         required: false
         type: boolean
         default: false
+      # Guarda os pacotes no disco do runner. Cada runner tem a sua pasta e roda um job por vez: não há escrita concorrente.
+      cache-npm:
+        required: false
+        type: boolean
+        default: false
     secrets:
       SONAR_TOKEN:
         required: false
@@ -42,6 +47,7 @@ jobs:
       - name: Run tests
         env:
           PACOTES_PRIVADOS: ${{ inputs.pacotes-privados }}
+          CACHE_NPM: ${{ inputs.cache-npm }}
           NODE_AUTH_TOKEN: ${{ inputs.pacotes-privados && secrets.GITHUB_TOKEN || '' }}
         run: |
           set --
@@ -50,11 +56,23 @@ jobs:
             echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$RUNNER_TEMP/npmrc"
             set -- -e NODE_AUTH_TOKEN -e NPM_CONFIG_USERCONFIG=/npmrc -v "$RUNNER_TEMP/npmrc:/npmrc:ro"
           fi
-          docker run --rm --user "$(id -u):$(id -g)" "$@" \
+          if [ "$CACHE_NPM" = "true" ]; then
+            mkdir -p "$RUNNER_TOOL_CACHE/npm-cache"
+            set -- "$@" -e NPM_CONFIG_CACHE=/npm-cache -v "$RUNNER_TOOL_CACHE/npm-cache:/npm-cache"
+          fi
+          docker run --rm --cidfile "$RUNNER_TEMP/testes.cid" --user "$(id -u):$(id -g)" "$@" \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             ${{ inputs.container-image }} \
             sh -c "${{ inputs.test-command }}"
+
+      # Cancelar o job mata o cliente do Docker, não o container: sem isto ele seguiria rodando no runner.
+      - name: Remover o container
+        if: ${{ always() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/testes.cid" ]; then
+            docker rm -f "$(cat "$RUNNER_TEMP/testes.cid")" > /dev/null 2>&1 || true
+          fi
 
       # Mesmo caminho /workspace dos testes, para os caminhos do relatório de cobertura baterem.
       # O scanner não lê o evento do GitHub dentro do container: PR e branch vão explícitos.
